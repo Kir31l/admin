@@ -1,51 +1,46 @@
 <?php
-session_start();
-$con = mysqli_connect("localhost","root","","dimplestar");
-if (!$con) {
-    die("Database connection failed: " . mysqli_connect_error());
+// round3/login.php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $email = mysqli_real_escape_string($con, $_POST['email']);
-    $password = $_POST['password'];
+require_once __DIR__ . '/php_includes/connection.php'; // <-- makes $con
+require_once __DIR__ . '/php_includes/audit.php';
 
-    // ✅ First check admins table
-    $adminResult = mysqli_query($con, "SELECT * FROM admins WHERE email='$email'") 
-        or die("Admin query failed: " . mysqli_error($con));
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-    if ($adminResult && mysqli_num_rows($adminResult) > 0) {
-        $row = mysqli_fetch_assoc($adminResult);
-        if (password_verify($password, $row['password'])) {
-            $_SESSION['admin_email'] = $row['email'];
-            header("Location: dash.php");
-            exit();
-        } else {
-            $_SESSION['login_error'] = "❌ Incorrect password for admin.";
-            header("Location: index.php#login");
-            exit();
-        }
+    // make sure $con exists
+    if (!isset($con) || !$con) {
+        die("Database connection not initialized.");
     }
 
-    // ✅ If not admin, check members table
-    $memberResult = mysqli_query($con, "SELECT * FROM members WHERE email='$email'") 
-        or die("Members query failed: " . mysqli_error($con));
+    $stmt = $con->prepare("SELECT id, email, password, role FROM members WHERE email = ? LIMIT 1");
+    $stmt->bind_param("s", $email);
+    $stmt->execute();
+    $res  = $stmt->get_result();
+    $user = $res->fetch_assoc();
+    $stmt->close();
 
-    if ($memberResult && mysqli_num_rows($memberResult) > 0) {
-        $row = mysqli_fetch_assoc($memberResult);
-        if (password_verify($password, $row['password'])) {
-            $_SESSION['email'] = $row['email'];
-            header("Location: index.php");
-            exit();
-        } else {
-            $_SESSION['login_error'] = "❌ Incorrect password for member.";
-            header("Location: index.php#login");
-            exit();
-        }
+    if (!$user || !password_verify($password, $user['password'])) {
+        $_SESSION['login_error'] = "⚠️ Invalid email or password.";
+        audit_log($con, $email, "login_failed");
+
+        header("Location: index.php#login"); exit;
     }
 
-    // ❌ If neither matched
-    $_SESSION['login_error'] = "⚠️ Invalid email or password.";
-    header("Location: index.php#login");
-    exit();
+    $_SESSION['user_id'] = (int)$user['id'];
+    $_SESSION['email']   = $user['email'];
+    $_SESSION['role']    = $user['role']; // 'admin' or 'user'
+
+ audit_log($con, $_SESSION['email'], "login_success");
+
+
+    header("Location: " . ($user['role'] === 'admin' ? "admin/dashboard.php" : "index.php"));
+    exit;
 }
-?>
+
+// If direct GET access:
+header("Location: index.php#login");
+exit;
