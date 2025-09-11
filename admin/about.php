@@ -3,69 +3,95 @@
 require __DIR__ . '/../php_includes/connection.php';   // provides $con
 require __DIR__ . '/_header.php';                      // admin shell + auth
 
-// --- Create table once if it doesn't exist (single-row storage) ---
-$con->query("
-  CREATE TABLE IF NOT EXISTS about_page (
-    id TINYINT PRIMARY KEY,
-    title VARCHAR(191) NOT NULL,
-    p1 TEXT NOT NULL,
-    p2 TEXT NOT NULL,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-");
+// --------- HARDENED DB SETUP (create table + seed row safely) ---------
+$notice = "";
 
-// Ensure row id=1 exists with defaults
-$exists = $con->query("SELECT id FROM about_page WHERE id=1")->fetch_assoc();
-if (!$exists) {
-  $ins = $con->prepare("INSERT INTO about_page (id, title, p1, p2) VALUES (1, ?, ?, ?)");
-  $defTitle = "About Us";
-  $defP1 = "Dimple Star Transport has been serving passengers with safe, reliable, and comfortable travel across the Philippines. With a strong commitment to affordable transportation and excellent service, we continue to connect people to destinations that matter most.";
-  $defP2 = "Our fleet and dedicated staff ensure every journey is smooth and enjoyable — because your comfort and safety are always our priority.";
-  $ins->bind_param("sss", $defTitle, $defP1, $defP2);
-  $ins->execute();
-  $ins->close();
+// Create table (use TIMESTAMP for broad compatibility)
+$createSql = "
+CREATE TABLE IF NOT EXISTS about_page (
+  id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  title VARCHAR(191) NOT NULL,
+  p1 MEDIUMTEXT NOT NULL,
+  p2 MEDIUMTEXT NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+";
+if (!$con->query($createSql)) {
+  $notice .= '<div class="alert alert-danger">Table create failed: '.htmlspecialchars($con->error).'</div>';
 }
 
-// --- Simple CSRF token ---
+// Seed default row id=1 if missing
+$seedSql = "INSERT INTO about_page (id, title, p1, p2) VALUES (1, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE id = id";
+$defTitle = "About Us";
+$defP1 = "Dimple Star Transport has been serving passengers with safe, reliable, and comfortable travel across the Philippines. With a strong commitment to affordable transportation and excellent service, we continue to connect people to destinations that matter most.";
+$defP2 = "Our fleet and dedicated staff ensure every journey is smooth and enjoyable — because your comfort and safety are always our priority.";
+if ($stmt = $con->prepare($seedSql)) {
+  $stmt->bind_param("sss", $defTitle, $defP1, $defP2);
+  if (!$stmt->execute()) {
+    $notice .= '<div class="alert alert-danger">Seeding failed: '.htmlspecialchars($stmt->error).'</div>';
+  }
+  $stmt->close();
+} else {
+  $notice .= '<div class="alert alert-danger">Seed prepare failed: '.htmlspecialchars($con->error).'</div>';
+}
+
+// --------- CSRF ---------
 if (session_status() === PHP_SESSION_NONE) session_start();
 if (empty($_SESSION['csrf'])) { $_SESSION['csrf'] = bin2hex(random_bytes(16)); }
 
-// --- Handle Save ---
-$notice = "";
+// --------- HANDLE SAVE ---------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   if (!hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '')) {
-    $notice = '<div class="alert alert-danger">Invalid CSRF token.</div>';
+    $notice .= '<div class="alert alert-danger">Invalid CSRF token.</div>';
   } else {
     $title = trim($_POST['title'] ?? '');
     $p1    = trim($_POST['p1'] ?? '');
     $p2    = trim($_POST['p2'] ?? '');
 
     if ($title === '' || $p1 === '' || $p2 === '') {
-      $notice = '<div class="alert alert-warning">Please fill in all fields.</div>';
+      $notice .= '<div class="alert alert-warning">Please fill in all fields.</div>';
     } else {
       $upd = $con->prepare("UPDATE about_page SET title=?, p1=?, p2=? WHERE id=1");
-      $upd->bind_param("sss", $title, $p1, $p2);
-      if ($upd->execute()) {
-        // audit log using your (actor, action) schema
-        if (!function_exists('audit_log')) {
-          require_once __DIR__ . '/../php_includes/audit.php';
-        }
-        audit_log($con, $_SESSION['email'] ?? 'unknown', 'about_update');
-        $notice = '<div class="alert alert-success">Saved! About page updated.</div>';
+      if (!$upd) {
+        $notice .= '<div class="alert alert-danger">Update prepare failed: '.htmlspecialchars($con->error).'</div>';
       } else {
-        $notice = '<div class="alert alert-danger">Save failed: '.htmlspecialchars($con->error).'</div>';
+        $upd->bind_param("sss", $title, $p1, $p2);
+        if ($upd->execute()) {
+          // audit log using your (actor, action) schema
+          if (!function_exists('audit_log')) {
+            require_once __DIR__ . '/../php_includes/audit.php';
+          }
+          audit_log($con, $_SESSION['email'] ?? 'unknown', 'about_update');
+          $notice .= '<div class="alert alert-success">Saved! About page updated.</div>';
+        } else {
+          $notice .= '<div class="alert alert-danger">Save failed: '.htmlspecialchars($upd->error).'</div>';
+        }
+        $upd->close();
       }
-      $upd->close();
     }
   }
 }
 
-// --- Fetch current content for form + preview ---
-$row = $con->query("SELECT title, p1, p2, updated_at FROM about_page WHERE id=1")->fetch_assoc();
-$title = $row['title'] ?? 'About Us';
-$p1    = $row['p1'] ?? '';
-$p2    = $row['p2'] ?? '';
-$updated_at = $row['updated_at'] ?? null;
+// --------- FETCH CURRENT CONTENT (with guards) ---------
+$title = 'About Us';
+$p1 = $defP1;
+$p2 = $defP2;
+$updated_at = null;
+
+$selectSql = "SELECT title, p1, p2, updated_at FROM about_page WHERE id=1";
+if ($res = $con->query($selectSql)) {
+  if ($res->num_rows > 0) {
+    $row = $res->fetch_assoc();
+    $title = $row['title'];
+    $p1 = $row['p1'];
+    $p2 = $row['p2'];
+    $updated_at = $row['updated_at'];
+  }
+  $res->close();
+} else {
+  $notice .= '<div class="alert alert-danger">Select failed: '.htmlspecialchars($con->error).'</div>';
+}
 
 // Helper for safe output
 function e($s){ return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }

@@ -7,6 +7,7 @@ $adminBase  = rtrim($scriptDir, '/');                   // /…/admin
 $rootBase   = rtrim(dirname($adminBase), '/');          // /… (one level up)
 $dashUrl    = $adminBase . '/dashboard.php';
 $auditUrl   = $adminBase . '/audit_trail.php';
+$aboutUrl   = $adminBase . '/about.php';   // ✅ new about page
 $publicUrl  = $rootBase . '/index.php';
 $logoutUrl  = $rootBase . '/logout.php';
 ?>
@@ -34,6 +35,14 @@ $logoutUrl  = $rootBase . '/logout.php';
       <div class="card-body">
         <i class="bi bi-clipboard-data fs-2"></i>
         <div><div class="fw-semibold">Audit Trail</div><small class="text-muted">Login/activity logs</small></div>
+      </div>
+    </a>
+
+    <!-- ✅ New About card -->
+    <a href="<?= htmlspecialchars($aboutUrl) ?>" class="card text-decoration-none shadow-sm action-card">
+      <div class="card-body">
+        <i class="bi bi-info-circle fs-2"></i>
+        <div><div class="fw-semibold">About Page</div><small class="text-muted">Edit About Us</small></div>
       </div>
     </a>
 
@@ -75,6 +84,7 @@ $logoutUrl  = $rootBase . '/logout.php';
     <span class="visually-hidden">Previous</span>
   </button>
   <button class="carousel-control-next" type="button" data-bs-target="#miniAdminCarousel" data-bs-slide="next">
+    <span class="carousel-control-next-icon"></span>
     <span class="visually-hidden">Next</span>
   </button>
 </div>
