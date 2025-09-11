@@ -96,21 +96,8 @@ include("db.php"); // connect to dimplestar DB
       </div>
     </div>
 
-    <!-- About Us card -->
-    <div id="about" class="fade-in about-section">
-        <div class="about-content">
-            <div class="about-text">
-                <h2>About Us</h2>
-                <p>
-                    Dimple Star Transport has been serving passengers with safe, reliable, and comfortable travel across the Philippines.
-                    With a strong commitment to affordable transportation and excellent service, we continue to connect people to destinations that matter most.
-                </p>
-                <p>
-                    Our fleet and dedicated staff ensure every journey is smooth and enjoyable — because your comfort and safety are always our priority.
-                </p>
-            </div>
-        </div>
-    </div>
+    <!-- About Us card (dynamic include) -->
+    <?php include __DIR__ . '/php_includes/get_about_card.php'; ?>
 
     <!-- Contact Us card -->
     <div id="contact" class="fade-in">
